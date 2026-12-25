@@ -37,6 +37,7 @@ if (localStorage.getItem('fn_theme') === 'dark' || (!localStorage.getItem('fn_th
 
 <main class="max-w-2xl mx-auto px-4 pt-4 space-y-3">
   <section id="summary" class="grid grid-cols-[1.45fr_1.45fr_0.75fr] gap-2"></section>
+  <section id="limitBox"></section>
   <section id="yearStats"></section>
   <section id="list" class="space-y-2"></section>
 </main>
@@ -163,6 +164,31 @@ function render(){
       </article>`).join('');
   }
 
+  // 잔여 한도: 2년 단위 3,000만원, 홀수 해 리셋, 5월·11월 구매 제외
+  const nowY = new Date().getFullYear();
+  const startY = nowY % 2 === 1 ? nowY : nowY - 1;
+  let used = 0;
+  items.forEach(it => {
+    const d = normDate(it.date); const y = +d.slice(0,4), m = +d.slice(5,7);
+    if ((y === startY || y === startY + 1) && m !== 5 && m !== 11) used += +it.amount||0;
+  });
+  let corr = 0;
+  try {
+    const c = JSON.parse(safeGet('familynet_limit_corr') || 'null');
+    if (c && c.startY === startY) corr = +c.value || 0;
+    else if (startY === 2025) corr = 5040000;
+  } catch(e){}
+  const remain = 30000000 - used + corr;
+  document.getElementById('limitBox').innerHTML = `
+    <div class="bg-teal-50 dark:bg-teal-950/50 border border-teal-100 dark:border-teal-900 rounded-2xl p-4">
+      <div class="flex items-baseline justify-between">
+        <p class="font-extrabold text-sm">잔여 한도 <span class="text-[11px] font-medium text-slate-500">${startY}~${startY+1}년 · 5·11월 제외</span></p>
+        <button onclick="editCorrection(${startY}, ${corr})" class="text-[11px] font-bold text-teal-600 dark:text-teal-400">보정</button>
+      </div>
+      <p class="font-extrabold text-xl mt-1 ${remain < 0 ? 'text-rose-600' : ''}">${won(remain)}</p>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">한도 30,000,000원 · 사용 ${won(used)}${corr ? ` · 보정 +${won(corr)}` : ''} · ${startY+2}년 리셋</p>
+    </div>`;
+
   const years = {};
   items.forEach(it => {
     const y = normDate(it.date).slice(0,4); if (!y) return;
@@ -180,6 +206,13 @@ function render(){
     </div>` : '';
 }
 
+function editCorrection(startY, current){
+  const v = prompt('사내 앱 잔여 한도와 맞추기 위한 보정 금액(원)을 입력하세요.\n포인트 사용분 등 한도에서 빠지는 금액만큼 더해집니다.', current);
+  if (v === null) return;
+  const value = Number(String(v).replace(/[^0-9.-]/g,'')) || 0;
+  safeSet('familynet_limit_corr', JSON.stringify({ startY, value }));
+  render();
+}
 function updateSupport(){
   const amount = Number(document.getElementById('fAmount').value) || 0;
   document.getElementById('fSupport').value = Math.round(amount * 0.25 / 100) * 100;
